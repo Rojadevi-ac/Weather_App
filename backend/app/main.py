@@ -1,3 +1,4 @@
+import os
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta
@@ -10,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .database import Base, engine, get_db
+from .database import ensure_schema, get_db
 from .models import CityLookup
 
 
@@ -42,15 +43,38 @@ ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    Base.metadata.create_all(bind=engine)
+    try:
+        ensure_schema()
+    except Exception:
+        # Defer schema creation to get_db() if database is unreachable at cold start.
+        pass
     yield
+
+
+def _allowed_origins() -> list[str]:
+    configured = [
+        origin.strip()
+        for origin in os.getenv("ALLOWED_ORIGINS", "").split(",")
+        if origin.strip()
+    ]
+    defaults = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "https://weather-app-opal-beta-83.vercel.app",
+        "https://weather-app-rojadevis-projects.vercel.app",
+    ]
+    for origin in defaults:
+        if origin not in configured:
+            configured.append(origin)
+    return configured
 
 
 app = FastAPI(title="Isobar Weather API", version="1.0.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-    allow_credentials=True,
+    allow_origins=_allowed_origins(),
+    allow_origin_regex=r"https://weather-[a-z0-9-]+-rojadevis-projects\.vercel\.app",
+    allow_credentials=False,
     allow_methods=["GET"],
     allow_headers=["*"],
 )
@@ -120,6 +144,11 @@ def forecast_params(city: dict[str, Any]) -> dict[str, Any]:
             ]
         ),
     }
+
+
+@app.get("/")
+def root() -> dict[str, str]:
+    return {"service": "Isobar Weather API", "status": "ok"}
 
 
 @app.get("/api/health")
