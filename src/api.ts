@@ -1,12 +1,19 @@
 import { ALL_DIRECTORY_PLACES, resolveTimezoneCode } from './data/timezonesAndStates';
 import type { City, CityCurrentSummary, ReportData, ReportPoint, WeatherData } from './types';
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000';
+const configuredApiBase = import.meta.env.VITE_API_BASE_URL?.trim();
+const isLocalHost =
+  typeof window !== 'undefined' &&
+  (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+const API_BASE = configuredApiBase || (isLocalHost ? 'http://localhost:8000' : '');
 const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
 const ARCHIVE_URL = 'https://archive-api.open-meteo.com/v1/archive';
 const GEOCODE_URL = 'https://geocoding-api.open-meteo.com/v1/search';
 
 async function request<T>(path: string): Promise<T> {
+  if (!API_BASE) {
+    throw new Error('Backend API is not configured.');
+  }
   const response = await fetch(`${API_BASE}${path}`);
   if (!response.ok) {
     const message = await response.text();
